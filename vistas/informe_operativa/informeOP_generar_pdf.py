@@ -3,6 +3,7 @@ import numpy as np
 from datetime import datetime
 import os
 import re
+import sys
 import warnings
 
 from reportlab.lib.pagesizes import A4, landscape
@@ -533,7 +534,7 @@ if __name__ == "__main__":
         _, dt_archivo = buscar_archivo_contenedores()
     except (FileNotFoundError, ValueError) as e:
         print(f"ERROR: {e}")
-        exit(1)
+        sys.exit(1)
 
     print(f"Archivo encontrado. Fecha/hora del archivo: {dt_archivo.strftime('%d/%m/%Y %H:%M')}")
 
@@ -581,4 +582,7 @@ if __name__ == "__main__":
         
         print("Fin exitoso.")
     else:
-        print("No se encontraron datos.")
+        # Sin datos no se genera el PDF: salir con error para que
+        # ejecutar_python() en nuevoinforme.R lo informe en vez de seguir.
+        print("ERROR: No se encontraron datos; no se generó el reporte.")
+        sys.exit(1)

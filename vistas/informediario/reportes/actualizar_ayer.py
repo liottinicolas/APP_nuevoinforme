@@ -5,6 +5,7 @@ import xlwings as xw
 import pandas as pd
 import pyreadr
 import shutil
+import sys
 
 def update_excel_with_xlwings(filepath, output_filename):
     import tempfile
@@ -451,6 +452,7 @@ if __name__ == "__main__":
     
     if len(archivos_encontrados) == 0:
         print(f"Error: No se encontró ningún archivo con el patrón 'archivo_informe YYYY-MM-DD 06 AM.xlsx' en {directorio_base}")
+        sys.exit(1)  # código != 0 para que ejecutar_python() en nuevoinforme.R corte el pipeline
     else:
         # Tomamos el primero que encuentre 
         ruta_archivo = archivos_encontrados[0]
@@ -480,5 +482,7 @@ if __name__ == "__main__":
                         print(f"Archivo temporal borrado: {nuevo_nombre}")
                     except Exception as e:
                         print(f"No se pudo borrar el archivo temporal {nuevo_nombre}: {e}")
+                sys.exit(1)
         else:
             print(f"Error: El archivo encontrado '{nombre_archivo}' no tiene el formato de fecha correcto ('YYYY-MM-DD').")
+            sys.exit(1)

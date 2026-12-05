@@ -54,7 +54,7 @@ RUTA_CSV_FINAL = os.path.join(CARPETA_DESTINO, f"{FECHA_DESCARGA}.csv")
 # Credenciales (argumentos o variables de entorno)
 if len(sys.argv) > 3 and sys.argv[2].strip() != "" and sys.argv[3].strip() != "":
     USUARIO = sys.argv[2].strip()
-    CONTRASENA = sys.argv[3].strip()
+    CONTRASENA = sys.argv[3]  # sin strip(): los espacios pueden ser parte de la contraseña
     print("🔑 Credenciales recibidas por parámetros de línea de comandos.")
 else:
     USUARIO = os.environ.get("APEX_USUARIO")

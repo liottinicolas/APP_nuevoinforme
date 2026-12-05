@@ -1,3 +1,11 @@
+# ==============================================================================
+# conexionDSN.R
+# Script de EXPLORACIÓN (no lo usa el pipeline): pruebas de descarga de capas
+# del WFS público de Montevideo y de la API GOL de la intranet. Pensado para
+# correr de a líneas a mano; si se hace source() completo descarga varias capas
+# y abre View(). La versión en uso de los circuitos GOL está en
+# db/GOL_reportes/funciones_db_circuitosGOL.R.
+# ==============================================================================
 
 # Forma 1 - Pública ----
 
@@ -218,11 +226,11 @@ library(jsonlite)
 library(sf)
 library(dplyr)
 
-¡Excelentes noticias! Ese resultado ("type", "features") significa que la API te está devolviendo un GeoJSON perfecto y estandarizado.
+# ¡Excelentes noticias! Ese resultado ("type", "features") significa que la API te está devolviendo un GeoJSON perfecto y estandarizado.
 
-Al ser un GeoJSON, no necesitamos extraer manualmente las coordenadas ni pelear con listas anidadas. El paquete sf está diseñado para leer esta estructura de forma nativa.
+# Al ser un GeoJSON, no necesitamos extraer manualmente las coordenadas ni pelear con listas anidadas. El paquete sf está diseñado para leer esta estructura de forma nativa.
 
-Aquí tienes el código exacto y más limpio para leerlo:
+# Aquí tienes el código exacto y más limpio para leerlo:
   
 
 library(httr2)

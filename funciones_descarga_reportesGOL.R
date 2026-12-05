@@ -48,15 +48,28 @@ if (fecha_inicio <= fecha_fin) {
   
   python_venv <- reticulate::virtualenv_python("r-reticulate")
   
-  for (f in as.character(fechas_a_descargar)) {
-    message("📥 Ejecutando descarga de Playwright para levantes del día: ", f)
-    # Pasar como argumentos: script, fecha, usuario, contraseña
-    args <- c("archivos/descargar_datos_reportesGOL.py", f, usuario, contrasena)
-    status <- system2(python_venv, args = args)
-    if (status != 0) {
-      stop("❌ Error crítico: Falló la descarga de reportes de levante para la fecha: ", f)
+  # Las credenciales van a Python por variables de entorno y no como
+  # argumentos: así no aparecen en la lista de procesos del sistema y una
+  # contraseña con espacios no se parte en dos. El script de Python las lee
+  # de APEX_USUARIO / APEX_CONTRASENA. Al terminar se restauran los valores
+  # que hubiera antes, para no dejar la contraseña cargada en la sesión.
+  credenciales_previas <- Sys.getenv(c("APEX_USUARIO", "APEX_CONTRASENA"), unset = NA)
+  Sys.setenv(APEX_USUARIO = usuario, APEX_CONTRASENA = contrasena)
+  tryCatch({
+    for (f in as.character(fechas_a_descargar)) {
+      message("📥 Ejecutando descarga de Playwright para levantes del día: ", f)
+      args <- c("archivos/descargar_datos_reportesGOL.py", f)
+      status <- system2(python_venv, args = args)
+      if (status != 0) {
+        stop("❌ Error crítico: Falló la descarga de reportes de levante para la fecha: ", f)
+      }
     }
-  }
+  }, finally = {
+    for (nombre in names(credenciales_previas)) {
+      if (is.na(credenciales_previas[[nombre]])) Sys.unsetenv(nombre)
+      else do.call(Sys.setenv, as.list(credenciales_previas[nombre]))
+    }
+  })
 } else {
   message("✅ Todos los reportes de levantes están al día. No hay descargas pendientes.")
 }

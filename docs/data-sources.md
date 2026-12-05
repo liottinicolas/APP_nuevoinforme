@@ -4,7 +4,7 @@
 
 - **Host:** `pdbqgistest.imm.gub.uy:5411`, base `qgis`
 - **Definida en:** `db/POSTGRES/conexionPOSTGRES.R`, función `conectar_postgres()`
-- ⚠️ **Contiene credenciales hardcodeadas en texto plano** (usuario `qgis`, contraseña `mapa22` como valores por defecto de la función) — ver [docs/improvements.md](improvements.md).
+- La contraseña se lee de la variable de entorno `POSTGRES_PASSWORD` (`.Renviron`) — ver [docs/improvements.md](improvements.md).
 - **Reutilizada por:** `scripts/barrido/barrido.R`, `Visor_vehiculos.R`, `Visor_hogares_sustentables.R`, `prueba_api.R`, `Pesadas_Intra.R` (todos vía `source("db/POSTGRES/conexionPOSTGRES.R")`)
 - **Tablas/capas principales:** `Intradomiciliario_operativo`, `Intra_proximo`, `Circuitos_intradomiciliaria`, `Circuitos con turnos y frecuencias`, `Hogares_sustentables`, `PLUMA_movimientos`, `papeleras`, capas de `barrido`/`papeleo`/`avenida*` (esquema `public`). Otras referenciadas en comentarios pero no necesariamente activas: `FIDEICOMISO_POSICIONES_MR`, `FIDEICOMISO_RUTA_MR`, `FIDEICOMISO_ZONA_MR`, `RBB_*`, `RECOLECCION MANUAL *`, `imm_municipios`, `pos_ferias`.
 

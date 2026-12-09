@@ -72,8 +72,8 @@ tryCatch(
 # generar_reporte_pdf_informediario(fecha = NULL, instalar_librerias = FALSE)
 
 # Informe PDF camiones y levantes IMF/FID (fecha = NULL usa el día de hoy)
-generar_reporte_pdf_camionesylevantesIMFID(fecha = "2026-02-17", instalar_librerias = FALSE)  # uso con fecha específica
-  generar_reporte_pdf_camionesylevantesIMFID(fecha = NULL, instalar_librerias = TRUE)
+# generar_reporte_pdf_camionesylevantesIMFID(fecha = "2026-02-17", instalar_librerias = FALSE)  # uso con fecha específica
+generar_reporte_pdf_camionesylevantesIMFID(fecha = NULL, instalar_librerias = TRUE)
 
 
 # ── 4. GENERAR INFORMES EN PYTHON ─────────────────────────────────────────────

@@ -60,7 +60,7 @@ Une todos los CSV, parsea `dia_viaje`/`fecha_pasaje`, limpia `condiciones_conten
 
 ## ⚡ Mejoras Futuras
 
-- [ ] 🔴 **Crítico — credencial hardcodeada**: `db/POSTGRES/conexionPOSTGRES.R` tiene usuario `qgis` y contraseña `mapa22` en texto plano como valores por defecto de `conectar_postgres()`. Migrar a variables de entorno o `keyring`/`.Renviron`, y rotar la contraseña ya expuesta en el repositorio.
+- [ ] 🔴 **Crítico — credencial hardcodeada**: `db/POSTGRES/conexionPOSTGRES.R` tiene usuario `qgis` y contraseña (oculta) en texto plano como valores por defecto de `conectar_postgres()`. Migrar a variables de entorno o `keyring`/`.Renviron`, y rotar la contraseña ya expuesta en el repositorio.
 - [ ] **Archivo duplicado**: `endesuso/conexionDFR.R` es una copia exacta de `db/DFR/conexionDFR.R` — mantenimiento duplicado, riesgo de desincronización. Eliminar la copia de `endesuso/` y dejar una sola fuente de verdad.
 - [ ] La contraseña del WFS DFR se embebe en la URL del DSN de GDAL (`URLencode`) — puede quedar expuesta en logs de error de GDAL/sf.
 - [ ] Función `arreglar_direcciones()` referenciada en `funciones_db_ubicaciones.R` está comentada/deshabilitada — revisar si es una dependencia externa faltante.

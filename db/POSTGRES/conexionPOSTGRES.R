@@ -14,14 +14,19 @@ library(sf)
 #' @param port     Puerto.
 #' @param dbname   Nombre de la base de datos.
 #' @param user     Usuario.
-#' @param password Contraseña.
+#' @param password Contraseña. Por defecto se lee de la variable de entorno
+#'                 POSTGRES_PASSWORD (definida en .Renviron, que no se versiona).
 #' @return Objeto de conexión DBI.
 conectar_postgres <- function(
     host = "pdbqgistest.imm.gub.uy",
     port = 5411,
     dbname = "qgis",
     user = "qgis",
-    password = "mapa22") {
+    password = Sys.getenv("POSTGRES_PASSWORD")) {
+  if (!nzchar(password)) {
+    stop("Falta la contraseña de PostgreSQL: agregá POSTGRES_PASSWORD=... ",
+         "a tu .Renviron (usethis::edit_r_environ()) y reiniciá R.")
+  }
   con <- DBI::dbConnect(
     RPostgres::Postgres(),
     dbname   = dbname,

@@ -128,7 +128,7 @@ def load_data():
     
     return df, dt_archivo
     
-# Circuitos de recolección diaria: se consideran atrasados desde 2 días (el resto desde 3)
+# Circuitos de recolección diaria: en el listado del PDF aparecen desde 2 días (el resto desde 4)
 CIRCUITOS_DIARIOS = {
     "CH_101", "CH_102", "CH_103", "CH_104", "CH_105", "CH_106", "CH_107", "CH_108", "CH_109",
     "CH_122", "CH_123",
@@ -143,10 +143,8 @@ def procesar_atrasos(df):
     
     ################################ DESDE ACA
     
-    # 1. Filtramos los de 3 días o más (circuitos diarios: desde 2 días)
-    es_diario = df['Circuito'].astype(str).str.strip().str.upper().isin(CIRCUITOS_DIARIOS)
-    dias = df['Acumulacion_dias_calendario']
-    df_atrasos = df[(dias >= 3) | (es_diario & (dias == 2))].copy()
+    # 1. Todos los atrasos desde 0 días
+    df_atrasos = df[df['Acumulacion_dias_calendario'] >= 0].copy()
     df_atrasos = df_atrasos[~df_atrasos['Motivo No Levante'].isin(MOTIVOS_EXCLUIR_ATRASO)].copy()
 
     # 2. Creamos una columna nueva para identificar el estado en el reporte
@@ -166,6 +164,8 @@ def procesar_atrasos(df):
         elif d == 4: return "4"
         elif d == 3: return "3"
         elif d == 2: return "2"
+        elif d == 1: return "1"
+        elif d == 0: return "0"
         return "Otros"
         
     df_atrasos['Categoria_Atraso'] = df_atrasos['Acumulacion_dias_calendario'].apply(categorizar)
@@ -180,7 +180,7 @@ def procesar_atrasos(df):
     pivot = pivot.reindex(todos_municipios).fillna(0)
     pivot.index.name = 'Municipio'
 
-    columnas_orden = [">=8", "7", "6", "5", "4", "3", "2"]
+    columnas_orden = [">=8", "7", "6", "5", "4", "3", "2", "1", "0"]
     for col in columnas_orden:
         if col not in pivot.columns:
             pivot[col] = 0
@@ -192,12 +192,6 @@ def procesar_atrasos(df):
     total_gral = pivot.sum(numeric_only=True).to_dict()
     total_gral['Municipio'] = 'TOTAL'
     tabla_final = pd.concat([pivot, pd.DataFrame([total_gral])], ignore_index=True)
-
-    # La columna "2" solo aplica a municipios con circuitos diarios; el resto muestra "-"
-    municipios_diarios = {c.split('_')[0] for c in CIRCUITOS_DIARIOS}
-    tabla_final['2'] = tabla_final['2'].astype(int).astype(object)
-    sin_diarios = ~tabla_final['Municipio'].isin(municipios_diarios | {'TOTAL'})
-    tabla_final.loc[sin_diarios, '2'] = '-'
     
     # TABLA 2: Detalle de Atrasos
     # Agrupamos los datos manualmente en vez de custom pandas agg para tramos
@@ -211,7 +205,7 @@ def procesar_atrasos(df):
     ).reset_index()
     
     # Ordenar por Municipio -> Atraso -> Cantidad Desc
-    orden_cat = {">=8": 0, "7": 1, "6": 2, "5": 3, "4": 4, "3": 5, "2": 6}
+    orden_cat = {">=8": 0, "7": 1, "6": 2, "5": 3, "4": 4, "3": 5, "2": 6, "1": 7, "0": 8}
     detalle['sort_cat'] = detalle['Categoria_Atraso'].map(orden_cat)
     detalle = detalle.sort_values(['Municipio', 'sort_cat', 'cantidad'], ascending=[True, True, False])
     detalle = detalle.drop('sort_cat', axis=1)
@@ -227,9 +221,8 @@ def procesar_atrasos(df):
         "fecha_levante": "Fecha Levante"
     })
 
-    # TABLA 3: Listado de contenedores con atraso >= 4 dias (circuitos diarios: >= 2 dias)
-    es_diario_at = df_atrasos['Circuito'].astype(str).str.strip().str.upper().isin(CIRCUITOS_DIARIOS)
-    listado = df_atrasos[(df_atrasos['Acumulacion_dias_calendario'] >= 4) | es_diario_at].copy()
+    # TABLA 3: Listado de contenedores (Excel: todos desde 0 días)
+    listado = df_atrasos.copy()
     listado['pos_num'] = pd.to_numeric(listado['Posición'], errors='coerce')
     listado = listado.sort_values(
         ['Acumulacion_dias_calendario', 'Circuito', 'pos_num', 'Fecha Último Levante'],
@@ -244,10 +237,15 @@ def procesar_atrasos(df):
         'fecha_ultimo_levante': listado['Fecha Último Levante'].dt.strftime('%d/%m/%y'),
     }).reset_index(drop=True)
 
-    return tabla_final, detalle, listado
+    # Para el PDF: solo atraso >= 4 dias (circuitos diarios: >= 2 dias)
+    es_diario = listado['circuito'].astype(str).str.strip().str.upper().isin(CIRCUITOS_DIARIOS)
+    listado_pdf = listado[(listado['atraso_dias'] >= 4) | (es_diario & (listado['atraso_dias'] >= 2))].reset_index(drop=True)
+
+    return tabla_final, detalle, listado, listado_pdf
 
 def procesar_grua(df):
-    MOTIVOS_GRUA = ["Roto (18)", "Sobrepeso (11)", "Fuera de Alcance (21)", "Buzonera Girada (24)", "Cruzado (23)", "Calle Cerrada (13)"]
+    MOTIVOS_GRUA = ["Roto (18)", "Sobrepeso (11)", "Fuera de Alcance (21)", "Buzonera Girada (24)", "Cruzado (23)", "Calle Cerrada (13)",
+                    "Volcado (22)", "Tapa Bloqueda (14)"]
     df_grua = df[df['Motivo No Levante'].isin(MOTIVOS_GRUA)].copy()
     
     def agg_tramos(x):
@@ -422,7 +420,7 @@ def df_to_reportlab_table(df, title):
     for i, col in enumerate(df.columns):
         if col in ['Tramos Posición', 'Dirección']:
             col_widths[i] = base_w * 1.8
-        elif col in ['Cant.', 'Cantidad', 'Dias', 'atraso_dias', '>=8', '7', '6', '5', '4', '3', '2']:
+        elif col in ['Cant.', 'Cantidad', 'Dias', 'atraso_dias', '>=8', '7', '6', '5', '4', '3', '2', '1', '0']:
             col_widths[i] = base_w * 0.6
             
     # Ajustar para que sumen exactamente 520
@@ -462,7 +460,7 @@ def export_to_pdf(tabla_final, detalle_at, listado_at, resumen_grua, listado_gru
     
     story.extend(df_to_reportlab_table(tabla_final, "Resumen de Atrasos"))
     story.extend(df_to_reportlab_table(detalle_at, "Detalle de Atrasos por Circuito"))
-    story.extend(df_to_reportlab_table(listado_at, "Listado de Atrasos por Contenedor"))
+    story.extend(df_to_reportlab_table(listado_at, "Listado de Atrasos por Contenedor (desde 4 días; circuitos diarios desde 2)"))
     story.extend(df_to_reportlab_table(resumen_grua, "Resumen de Grúa"))
     story.extend(df_to_reportlab_table(listado_grua, "Listado Grúa"))
     story.extend(df_to_reportlab_table(resumen_ne, "Resumen de Contenedor no está"))
@@ -541,7 +539,7 @@ if __name__ == "__main__":
     df, dt_archivo = load_data()
     if not df.empty:
         print('Procesando Atrasos...')
-        tabla_final, detalle_at, listado_at = procesar_atrasos(df)
+        tabla_final, detalle_at, listado_at, listado_at_pdf = procesar_atrasos(df)
         print('Procesando Grua...')
         res_grua, listado_grua = procesar_grua(df)
         print('Procesando Fuego...')
@@ -564,7 +562,7 @@ if __name__ == "__main__":
         pdf_out = f"{nombre_base}.pdf"
         excel_out = f"{nombre_base}.xlsx"
 
-        export_to_pdf(tabla_final, detalle_at, listado_at, res_grua, listado_grua, res_ne, res_fuego, det_ne, pdf_out)
+        export_to_pdf(tabla_final, detalle_at, listado_at_pdf, res_grua, listado_grua, res_ne, res_fuego, det_ne, pdf_out)
         
         # Diccionario relacionando nombre de hoja Excel con dataframe procesado (Mismo orden que R)
         dic_excel = {

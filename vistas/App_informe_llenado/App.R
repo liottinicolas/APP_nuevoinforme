@@ -482,37 +482,41 @@ COLNAMES_REGISTROS <- c(
   "% llenado", "Condición", "Activo"
 )
 
-# Popup de un contenedor en el mapa (vectorizado sobre las filas de df)
-popup_contenedor <- function(df, activo) {
-  fila <- function(etiqueta, valor) {
-    paste0("<dt>", etiqueta, "</dt><dd>", esc(valor), "</dd>")
-  }
-  direccion <- if ("DIRECCION" %in% names(df)) df$DIRECCION else NA
+# --- POPUP DE LOS CONTENEDORES EN EL MAPA ---
+# El HTML del popup se arma en el navegador (mapgl evalúa la expresión al hacer
+# clic) a partir de las propiedades de cada punto. Así el HTML fijo viaja una
+# sola vez y por cada contenedor solo van sus datos: con el popup ya armado por
+# punto el mapa pesaba ~7,7 MB y en shinyapps.io no llegaba al navegador.
+texto <- function(x) ifelse(is.na(x), "", as.character(x))
+
+fila_popup <- function(etiqueta, columna) {
+  concat("<dt>", etiqueta, "</dt><dd>", html_escape_expr(get_column(columna)), "</dd>")
+}
+
+popup_contenedor <- function(activo) {
   detalle <- if (activo) {
-    paste0(
-      fila("Dirección", direccion),
-      fila("Circuito", df$COD_RECORRIDO),
-      fila("Posición", df$POSICION),
-      fila("En servicio desde", fmt_fecha(df$FECHA_DESDE)),
-      if ("saturacion" %in% names(df)) {
-        paste0(
-          fila(paste0("Lleno (", DIAS_INDICADORES_MAPA, " días)"), fmt_pct_levantes(df$saturacion, df$levantes)),
-          fila(paste0("No pasó (", DIAS_INDICADORES_MAPA, " días)"), fmt_pct(df$p_no_paso))
-        )
-      } else ""
+    concat(
+      fila_popup("Dirección", "dir"),
+      fila_popup("Circuito", "circ"),
+      fila_popup("Posición", "pos"),
+      fila_popup("En servicio desde", "desde"),
+      fila_popup(paste0("Lleno (", DIAS_INDICADORES_MAPA, " días)"), "lleno"),
+      fila_popup(paste0("No pasó (", DIAS_INDICADORES_MAPA, " días)"), "nopaso")
     )
   } else {
-    paste0(
-      if (!all(is.na(direccion))) fila("Dirección", direccion) else "",
-      fila("Último circuito", df$COD_RECORRIDO),
-      fila("Retirado el", fmt_fecha(df$FECHA_HASTA))
+    concat(
+      # Los inactivos viejos pueden no tener dirección: la fila se omite
+      list("case", list("==", get_column("dir"), ""), "", fila_popup("Dirección", "dir")),
+      fila_popup("Último circuito", "circ"),
+      fila_popup("Retirado el", "hasta")
     )
   }
-  gid <- esc(df$GID)
-  paste0(
+  gid <- html_escape_expr(get_column("GID"))
+  concat(
     "<div class='pop'>",
     "<div class='pop-cabecera'><span class='pop-gid'>GID ", gid, "</span>",
-    "<span class='estado ", if (activo) "estado-activo'>Activo" else "estado-inactivo'>Inactivo", "</span></div>",
+    if (activo) "<span class='estado estado-activo'>Activo" else "<span class='estado estado-inactivo'>Inactivo",
+    "</span></div>",
     "<dl>", detalle, "</dl>",
     "<button class='btn btn-sm btn-primary pop-btn' ",
     "onclick='Shiny.setInputValue(\"ver_historial_gid\", \"", gid, "\", {priority: \"event\"})'>",
@@ -520,27 +524,61 @@ popup_contenedor <- function(df, activo) {
     "</div>"
   )
 }
+POPUP_ACTIVOS   <- popup_contenedor(activo = TRUE)
+POPUP_INACTIVOS <- popup_contenedor(activo = FALSE)
+
+# Evalúa en R la misma expresión del popup para una fila (el marcador del
+# buscador necesita el HTML ya armado). Cubre solo los operadores que usa
+# popup_contenedor(), así hay una única plantilla para el mapa y el buscador.
+html_popup <- function(expr, props) {
+  ev <- function(e) {
+    if (!is.list(e)) return(e)
+    switch(e[[1]],
+      "concat"            = paste0(vapply(e[-1], function(x) as.character(ev(x)), ""), collapse = ""),
+      "get"               = props[[e[[2]]]],
+      "mapgl-html-escape" = htmlEscape(as.character(ev(e[[2]]))),
+      "=="                = identical(ev(e[[2]]), ev(e[[3]])),
+      "case"              = if (isTRUE(ev(e[[2]]))) ev(e[[3]]) else ev(e[[4]]),
+      stop("Operador de popup no soportado: ", e[[1]])
+    )
+  }
+  ev(expr)
+}
+
+# Puntos con coordenadas redondeadas a 6 decimales (~10 cm): el GeoJSON que va
+# al navegador pesa bastante menos que con los 15 decimales de un double.
+puntos_redondeados <- function(capa) {
+  xy <- round(st_coordinates(capa)[, 1:2, drop = FALSE], 6)
+  st_as_sf(cbind(st_drop_geometry(capa), X = xy[, 1], Y = xy[, 2]),
+           coords = c("X", "Y"), crs = st_crs(capa))
+}
 
 # --- CAPAS DEL MAPA (MapLibre) ---
-# Solo las columnas que usa el mapa, con el popup ya armado.
+# Solo las columnas que usan el color y el popup, ya formateadas como texto.
 capa_mapa_activos <- function(activos, ind) {
   idx <- match(as.character(activos$GID), as.character(ind$gid))
-  activos$levantes   <- ifelse(is.na(idx), 0L, ind$levantes[idx])
-  activos$saturacion <- ind$saturacion[idx]
-  activos$p_no_paso  <- ind$p_no_paso[idx]
+  levantes <- ifelse(is.na(idx), 0L, ind$levantes[idx])
   capa <- activos["GID"]
   capa$GID        <- as.character(activos$GID)
-  capa$sat_pct    <- 100 * activos$saturacion
-  capa$nopaso_pct <- 100 * activos$p_no_paso
-  capa$popup      <- popup_contenedor(activos, activo = TRUE)
-  capa
+  # Un decimal alcanza para los cortes de color y achica el mensaje
+  capa$sat_pct    <- round(100 * ind$saturacion[idx], 1)
+  capa$nopaso_pct <- round(100 * ind$p_no_paso[idx], 1)
+  capa$dir    <- texto(if ("DIRECCION" %in% names(activos)) activos$DIRECCION else NA)
+  capa$circ   <- texto(activos$COD_RECORRIDO)
+  capa$pos    <- texto(activos$POSICION)
+  capa$desde  <- texto(fmt_fecha(activos$FECHA_DESDE))
+  capa$lleno  <- fmt_pct_levantes(ind$saturacion[idx], levantes)
+  capa$nopaso <- fmt_pct(ind$p_no_paso[idx])
+  puntos_redondeados(capa)
 }
 
 capa_mapa_inactivos <- function(inactivos) {
   capa <- inactivos["GID"]
   capa$GID   <- as.character(inactivos$GID)
-  capa$popup <- popup_contenedor(inactivos, activo = FALSE)
-  capa
+  capa$dir   <- texto(if ("DIRECCION" %in% names(inactivos)) inactivos$DIRECCION else NA)
+  capa$circ  <- texto(inactivos$COD_RECORRIDO)
+  capa$hasta <- texto(fmt_fecha(inactivos$FECHA_HASTA))
+  puntos_redondeados(capa)
 }
 
 # Colores de los clusters (de pocos a muchos puntos), con el número en blanco
@@ -1135,14 +1173,14 @@ server <- function(input, output, session) {
         mapa, id = id, source = d$capa_activos,
         circle_radius = 5, circle_color = e$relleno, circle_opacity = e$opacidad,
         circle_stroke_color = e$borde, circle_stroke_width = 1,
-        popup = "popup", tooltip = "GID", cluster_options = cluster
+        popup = POPUP_ACTIVOS, tooltip = "GID", cluster_options = cluster
       )
     } else {
       add_circle_layer(
         mapa, id = id, source = d$capa_inactivos,
         circle_radius = 5, circle_color = "#FFFFFF", circle_opacity = 0.9,
         circle_stroke_color = COL_TINTA, circle_stroke_width = 1.5,
-        popup = "popup", tooltip = "GID", cluster_options = cluster
+        popup = POPUP_INACTIVOS, tooltip = "GID", cluster_options = cluster
       )
     }
     capas_enviadas[[clave]] <- list(version = d$version, id = id)
@@ -1241,12 +1279,14 @@ server <- function(input, output, session) {
       updateRadioButtons(session, "seleccion_estado", selected = "inact")
     }
 
-    # Marcador sobre el GID encontrado; el popup (ya armado en la capa) se abre al tocarlo
+    # Marcador sobre el GID encontrado; su popup es el mismo de la capa
     punto <- unname(coords[1, 1:2])
+    plantilla <- if (grupo == "activos") POPUP_ACTIVOS else POPUP_INACTIVOS
+    popup <- html_popup(plantilla, as.list(st_drop_geometry(encontrado[1, ])))
     maplibre_proxy("map") %>%
       clear_markers() %>%
       fly_to(center = punto, zoom = 18) %>%
-      add_markers(punto, color = COL_TINTA, popup = encontrado$popup[1])
+      add_markers(punto, color = COL_TINTA, popup = popup)
   }
 
   # --- Buscador por dirección (geocodificación con Nominatim / OpenStreetMap) ---

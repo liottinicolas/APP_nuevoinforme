@@ -16,7 +16,7 @@ A diferencia de los demás módulos de `vistas/`, no mide volúmenes de recolecc
 ### `informeOP_generar_pdf.py` — versión activa
 Clasifica `Oficina` (IM vs Fideicomiso) por regex de `Circuito` (`^B_0?[1-7]`) y filtra solo IM; calcula `Acumulacion_horas/dias_calendario`.
 ```
-procesar_atrasos()   # tabla resumen Municipio x categoría (3, 4, 5, ≥6 días) + detalle por circuito con "tramos" compactados
+procesar_atrasos()   # resumen por días de atraso (0 a ≥8), diurnos y nocturnos con subtotales + detalle por circuito con turno y "tramos" compactados
 procesar_grua()      # motivos: Roto, Sobrepeso, Fuera de Alcance, Buzonera Girada, Cruzado, Calle Cerrada
 procesar_fuego()
 procesar_no_esta()   # reconstruye "episodios" de estado No Está por GID (run-length encoding sobre histórico normalizado)

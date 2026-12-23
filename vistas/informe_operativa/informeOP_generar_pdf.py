@@ -135,6 +135,58 @@ CIRCUITOS_DIARIOS = {
     "CH_122", "CH_123",
 }
 
+# Turnos: B, C y CH son nocturnos completos; de D y E, solo estos circuitos
+MUNICIPIOS_NOCTURNOS = {"B", "C", "CH"}
+CIRCUITOS_D_NOCTURNO = {"D_101", "D_103"}
+CIRCUITOS_E_NOCTURNO = {"E_101", "E_104", "E_105", "E_108", "E_109"}
+
+# Filas del resumen que van en el bloque nocturno
+GRUPOS_NOCTURNOS = {"B diario", "C", "CH", "CH diario", "D nocturno", "E nocturno"}
+
+SUBTOTAL_DIURNO = "Subtotal Diurno"
+SUBTOTAL_NOCTURNO = "Subtotal Nocturno"
+
+REFERENCIAS_RESUMEN = [
+    "Diurnos: A, D (resto), E (resto), F, G",
+    "Nocturnos: B diario, C, CH, CH diario, D nocturno, E nocturno",
+    "CH diario: CH_101 a 109, 122, 123 · E nocturno: E_101, 104, 105, 108, 109 · D nocturno: D_101, 103",
+    "B diario: circuitos de B (sin fideicomiso B_01 a B_07)",
+]
+
+def turno_de_circuito(circuito):
+    c = str(circuito).strip().upper()
+    if c.split('_')[0] in MUNICIPIOS_NOCTURNOS or c in CIRCUITOS_D_NOCTURNO or c in CIRCUITOS_E_NOCTURNO:
+        return "Nocturno"
+    return "Diurno"
+
+def grupo_resumen(circuito):
+    """Fila del resumen de atrasos a la que pertenece un circuito."""
+    c = str(circuito).strip().upper()
+    if c in CIRCUITOS_DIARIOS: return "CH diario"
+    if c in CIRCUITOS_E_NOCTURNO: return "E nocturno"
+    if c in CIRCUITOS_D_NOCTURNO: return "D nocturno"
+    municipio = c.split('_')[0]
+    return "B diario" if municipio == "B" else municipio
+
+def tipo_fila_resumen(etiqueta):
+    """'total', 'subtotal', 'subtotal_nocturno', 'nocturno' o None (fila común)."""
+    if str(etiqueta).upper() == "TOTAL": return "total"
+    if etiqueta == SUBTOTAL_DIURNO: return "subtotal"
+    if etiqueta == SUBTOTAL_NOCTURNO: return "subtotal_nocturno"
+    if etiqueta in GRUPOS_NOCTURNOS: return "nocturno"
+    return None
+
+def es_resumen_atrasos(df):
+    return SUBTOTAL_DIURNO in df.iloc[:, 0].values
+
+# Color de fondo de cada tipo de fila (PDF y Excel)
+COLORES_FILA = {
+    "total": "DCE6F1",
+    "subtotal": "EDEFF3",
+    "subtotal_nocturno": "C3CCD6",
+    "nocturno": "D7DEE6",
+}
+
 def procesar_atrasos(df):
     MOTIVOS_EXCLUIR_ATRASO = [
         "No Está (20)", "Roto (18)", "Fuego (19)", "Sobrepeso (11)",
@@ -172,27 +224,23 @@ def procesar_atrasos(df):
     df_atrasos['Categoria_Atraso'] = df_atrasos['Acumulacion_dias_calendario'].apply(categorizar)
     df_atrasos = df_atrasos[df_atrasos['Categoria_Atraso'] != "Otros"]
     
-    # TABLA 1: Resumen de Atrasos
-    resumen = df_atrasos.groupby(['Municipio', 'Categoria_Atraso']).size().reset_index(name='conteo')
-    pivot = resumen.pivot(index='Municipio', columns='Categoria_Atraso', values='conteo')
+    # TABLA 1: Resumen de Atrasos (diurnos arriba, nocturnos abajo, con subtotales)
+    columnas_orden = ["0", "1", "2", "3", "4", "5", "6", "7", ">=8"]
+    pivot = pd.crosstab(df_atrasos['Circuito'].map(grupo_resumen), df_atrasos['Categoria_Atraso'])
 
-    # Incluir todos los municipios del archivo, aunque no tengan atrasos (quedan en 0)
-    todos_municipios = sorted(df['Municipio'].dropna().unique())
-    pivot = pivot.reindex(todos_municipios).fillna(0)
-    pivot.index.name = 'Municipio'
-
-    columnas_orden = [">=8", "7", "6", "5", "4", "3", "2", "1", "0"]
-    for col in columnas_orden:
-        if col not in pivot.columns:
-            pivot[col] = 0
-            
-    pivot = pivot[columnas_orden].astype(int)
+    # Incluir todos los grupos del archivo, aunque no tengan atrasos (quedan en 0)
+    todos_grupos = sorted(df['Circuito'].dropna().map(grupo_resumen).unique())
+    pivot = pivot.reindex(index=todos_grupos, columns=columnas_orden, fill_value=0).astype(int)
     pivot['Total'] = pivot.sum(axis=1)
-    
-    pivot = pivot.reset_index()
-    total_gral = pivot.sum(numeric_only=True).to_dict()
-    total_gral['Municipio'] = 'TOTAL'
-    tabla_final = pd.concat([pivot, pd.DataFrame([total_gral])], ignore_index=True)
+
+    diurnos = pivot[~pivot.index.isin(GRUPOS_NOCTURNOS)]
+    nocturnos = pivot[pivot.index.isin(GRUPOS_NOCTURNOS)]
+    tabla_final = pd.concat([
+        diurnos, diurnos.sum().to_frame(SUBTOTAL_DIURNO).T,
+        nocturnos, nocturnos.sum().to_frame(SUBTOTAL_NOCTURNO).T,
+        pivot.sum().to_frame('TOTAL').T,
+    ])
+    tabla_final = tabla_final.rename_axis(index='Municipio', columns=None).reset_index()
     
     # TABLA 2: Detalle de Atrasos
     # Agrupamos los datos manualmente en vez de custom pandas agg para tramos
@@ -202,7 +250,7 @@ def procesar_atrasos(df):
     detalle = df_atrasos.groupby(['Municipio', 'Categoria_Atraso', 'Circuito']).agg(
         cantidad=('Circuito', 'count'),
         tramos_posicion=('Posición', agg_tramos),
-        fecha_levante=('Fecha Último Levante', lambda x: x.min().strftime('%d/%m/%y') if not pd.isna(x.min()) else "")
+        fecha_levante=('Fecha Último Levante', lambda x: x.min().strftime('%d/%m/%Y') if not pd.isna(x.min()) else "")
     ).reset_index()
     
     # Ordenar por Municipio -> Atraso -> Cantidad Desc
@@ -211,8 +259,10 @@ def procesar_atrasos(df):
     detalle = detalle.sort_values(['Municipio', 'sort_cat', 'cantidad'], ascending=[True, True, False])
     detalle = detalle.drop('sort_cat', axis=1)
     
+    detalle.insert(detalle.columns.get_loc('Circuito') + 1, 'Turno', detalle['Circuito'].map(turno_de_circuito))
+    
     # Fila total
-    tot_det = {'Municipio': 'TOTAL', 'Categoria_Atraso':'', 'Circuito':'', 'cantidad': detalle['cantidad'].sum(), 'tramos_posicion':'', 'fecha_levante':''}
+    tot_det = {'Municipio': 'TOTAL', 'Categoria_Atraso':'', 'Circuito':'', 'Turno':'', 'cantidad': detalle['cantidad'].sum(), 'tramos_posicion':'', 'fecha_levante':''}
     detalle = pd.concat([detalle, pd.DataFrame([tot_det])], ignore_index=True)
     
     detalle = detalle.rename(columns={
@@ -233,9 +283,10 @@ def procesar_atrasos(df):
         'gid': listado['GID'],
         'circuito': listado['Circuito'],
         'municipio': listado['Municipio'],
+        'turno': listado['Circuito'].map(turno_de_circuito),
         'posicion': listado['Posición'],
         'atraso_dias': listado['Acumulacion_dias_calendario'].astype(int),
-        'fecha_ultimo_levante': listado['Fecha Último Levante'].dt.strftime('%d/%m/%y'),
+        'fecha_ultimo_levante': listado['Fecha Último Levante'].dt.strftime('%d/%m/%Y'),
     }).reset_index(drop=True)
 
     # Para el PDF: solo atraso >= 4 dias (circuitos diarios: >= 2 dias)
@@ -256,7 +307,7 @@ def procesar_grua(df):
         suma_una=('% de acumulación (UNA)', 'sum'),
         Cant_=('Circuito', 'count'),
         tramos_posicion=('Posición', agg_tramos),
-        fecha_ult_levante_mas_vieja=('Fecha Último Levante', lambda x: x.min().strftime('%d/%m/%y') if not pd.isna(x.min()) else "")
+        fecha_ult_levante_mas_vieja=('Fecha Último Levante', lambda x: x.min().strftime('%d/%m/%Y') if not pd.isna(x.min()) else "")
     ).reset_index()
     
     resumen = resumen.sort_values('suma_una', ascending=False)
@@ -273,7 +324,7 @@ def procesar_grua(df):
     
     listado = df_grua[['Circuito', 'Posición', 'Fecha Último Levante']].copy()
     listado = listado.sort_values(by=['Fecha Último Levante', 'Circuito', 'Posición'])
-    listado['Fecha último levante'] = listado['Fecha Último Levante'].dt.strftime('%d/%m/%y')
+    listado['Fecha último levante'] = listado['Fecha Último Levante'].dt.strftime('%d/%m/%Y')
     listado = listado.drop('Fecha Último Levante', axis=1)
     listado.insert(2, 'Motivo', df_grua.loc[listado.index, 'Motivo No Levante'])
     
@@ -391,12 +442,13 @@ def procesar_no_esta(df, dt_archivo=None):
     return resumen, detalle
 
 
-def df_to_reportlab_table(df, title):
+def df_to_reportlab_table(df, title, notas=None):
     if df.empty: return []
 
     styles = getSampleStyleSheet()
     title_style = ParagraphStyle('TitleStyle', parent=styles['Heading2'], alignment=1, spaceAfter=12)
     cell_style = ParagraphStyle('CellStyle', parent=styles['Normal'], alignment=1, fontSize=8, leading=10)
+    bold_cell_style = ParagraphStyle('BoldCellStyle', parent=cell_style, fontName='Helvetica-Bold')
     
     # Cabecera en negrita
     header_style = ParagraphStyle('HeaderStyle', parent=styles['Normal'], alignment=1, fontSize=9, leading=11, fontName='Helvetica-Bold')
@@ -410,9 +462,10 @@ def df_to_reportlab_table(df, title):
     # Llenamos celdas convirtiéndolas en Parrafos para que haga word-wrap automático
     for _, row in df.iterrows():
         row_data = []
+        en_negrita = tipo_fila_resumen(row.iloc[0]) in ('total', 'subtotal', 'subtotal_nocturno')
         for val in row:
             text = str(val) if pd.notna(val) else ""
-            row_data.append(Paragraph(text, cell_style))
+            row_data.append(Paragraph(text, bold_cell_style if en_negrita else cell_style))
         data.append(row_data)
         
     # Ancho de columnas adaptativo (A4 Portrait es 595.27 x 841.89 puntos) -> ~520 puntos usables
@@ -423,6 +476,8 @@ def df_to_reportlab_table(df, title):
             col_widths[i] = base_w * 1.8
         elif col in ['Cant.', 'Cantidad', 'Dias', 'atraso_dias', '>=8', '7', '6', '5', '4', '3', '2', '1', '0']:
             col_widths[i] = base_w * 0.6
+        elif col in ['Turno', 'turno']:
+            col_widths[i] = base_w * 0.8
             
     # Ajustar para que sumen exactamente 520
     factor = 500 / sum(col_widths)
@@ -440,13 +495,19 @@ def df_to_reportlab_table(df, title):
         ('BOX', (0, 0), (-1, -1), 0.25, colors.lightgrey),
     ]
     
-    # Pintar la fila total
-    if len(df) > 0 and str(df.iloc[-1, 0]).upper() == 'TOTAL':
-        t_style.append(('BACKGROUND', (0, -1), (-1, -1), colors.HexColor('#DCE6F1')))
-        t_style.append(('FONTNAME', (0, -1), (-1, -1), 'Helvetica-Bold'))
+    # Pintar total, subtotales y filas nocturnas
+    for i, etiqueta in enumerate(df.iloc[:, 0], start=1):
+        tipo = tipo_fila_resumen(etiqueta) if es_resumen_atrasos(df) or i == len(df) else None
+        if tipo:
+            t_style.append(('BACKGROUND', (0, i), (-1, i), colors.HexColor('#' + COLORES_FILA[tipo])))
 
     t.setStyle(TableStyle(t_style))
     elements.append(t)
+    if notas:
+        nota_style = ParagraphStyle('NotaStyle', parent=styles['Normal'], fontSize=8, leading=11)
+        elements.append(Spacer(1, 12))
+        elements.append(Paragraph("<b>Referencias</b>", nota_style))
+        elements.extend(Paragraph(nota, nota_style) for nota in notas)
     elements.append(Spacer(1, 20))
     elements.append(PageBreak())
     return elements
@@ -459,7 +520,7 @@ def export_to_pdf(tabla_final, detalle_at, listado_at, resumen_grua, listado_gru
     doc = SimpleDocTemplate(out_path, pagesize=A4, rightMargin=30, leftMargin=30, topMargin=30, bottomMargin=30)
     story = []
     
-    story.extend(df_to_reportlab_table(tabla_final, "Resumen de Atrasos"))
+    story.extend(df_to_reportlab_table(tabla_final, "Resumen de Atrasos", notas=REFERENCIAS_RESUMEN))
     story.extend(df_to_reportlab_table(detalle_at, "Detalle de Atrasos por Circuito"))
     story.extend(df_to_reportlab_table(listado_at, "Listado de Atrasos por Contenedor (desde 4 días; circuitos diarios desde 2)"))
     story.extend(df_to_reportlab_table(resumen_grua, "Resumen de Grúa"))
@@ -508,11 +569,25 @@ def export_to_excel(dic_tablas, output_filename="Reporte_Operativa.xlsx"):
                     else:
                         cell.alignment = center_align
                         
-            # Si tiene fila FINAL "TOTAL" la ponemos en negrita con fondo
-            if not df.empty and str(df.iloc[-1, 0]).upper() == 'TOTAL':
-                for cell in worksheet[worksheet.max_row]:
-                    cell.font = Font(bold=True)
-                    cell.fill = PatternFill(start_color='DCE6F1', end_color='DCE6F1', fill_type='solid')
+            # Pintar total, subtotales y filas nocturnas
+            es_resumen = es_resumen_atrasos(df)
+            for fila, etiqueta in enumerate(df.iloc[:, 0], start=2):
+                tipo = tipo_fila_resumen(etiqueta) if es_resumen or fila == len(df) + 1 else None
+                if not tipo:
+                    continue
+                color = COLORES_FILA[tipo]
+                for cell in worksheet[fila]:
+                    cell.fill = PatternFill(start_color=color, end_color=color, fill_type='solid')
+                    if tipo != 'nocturno':
+                        cell.font = Font(bold=True)
+
+            # Referencias al pie del resumen
+            if es_resumen:
+                fila_ref = len(df) + 3
+                for i, texto in enumerate(["Referencias"] + REFERENCIAS_RESUMEN):
+                    cell = worksheet.cell(row=fila_ref + i, column=1, value=texto)
+                    cell.alignment = Alignment(horizontal='left', vertical='center')
+                    cell.font = Font(bold=(i == 0))
                     
             # Auto-ajustar celdas (Ancho maximo 60 caracteres)
             for i, col in enumerate(df.columns):
